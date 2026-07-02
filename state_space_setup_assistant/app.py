@@ -238,12 +238,28 @@ def create_app(session: WizardSession = None, prefill_urdf: str = None) -> Flask
 
         # Read the file back and design exactly the way ss_design does, so
         # the exported design.yaml provably reproduces this result.
-        from state_space_control.base import Plant, make_controller
+        from state_space_control.base import Plant
         with open(cfg_path) as f:
             spec = yaml.safe_load(f) or {}
         plant = Plant.from_model(session.model)
-        design = make_controller(spec['controller'], **(spec.get('params') or {}))
-        result = design.design(plant)
+        try:
+            result = bench_mod.design_controller(
+                plant, spec['controller'], spec.get('params') or {},
+                timeout=app.config.get('SYNTH_TIMEOUT',
+                                       bench_mod.SYNTH_TIMEOUT))
+        except ValueError:
+            raise
+        except Exception as exc:   # synthesis failures (e.g. slycot) -> 400
+            msg = f"{spec['controller']} synthesis failed: {exc}".strip()
+            if 'rank' in str(exc):
+                msg += ('\nHint: a joint with no restoring torque (e.g. a '
+                        'free azimuth axis) gives the plant a pure-integrator '
+                        'pole at s=0, and standard mixed-sensitivity H∞ '
+                        'assumptions exclude imaginary-axis poles. Common '
+                        'workarounds: stabilize with an inner loop first, or '
+                        'apply a small pole-shift/bilinear transform before '
+                        'synthesis.')
+            raise ValueError(msg) from exc
         session.design_cfg = cfg
         session.result = result
         session.responses.pop('export', None)
@@ -292,7 +308,9 @@ def create_app(session: WizardSession = None, prefill_urdf: str = None) -> Flask
             raise ValueError('benchmark needs at least one controller entry')
         from state_space_control.base import Plant
         plant = Plant.from_model(session.model)
-        out = bench_mod.run_benchmark(plant, entries)
+        out = bench_mod.run_benchmark(
+            plant, entries,
+            timeout=app.config.get('SYNTH_TIMEOUT', bench_mod.SYNTH_TIMEOUT))
         session.benchmark = out
         payload = to_jsonable(out)
         session.responses['benchmark'] = payload

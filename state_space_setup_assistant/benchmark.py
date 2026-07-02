@@ -9,12 +9,55 @@ control-effort column of the comparison table is never computed on different
 grids or methods per controller type.
 """
 
+import multiprocessing
 from typing import Dict, List, Optional
 
 import numpy as np
 
 from state_space_control.analysis import settling_time
 from state_space_control.base import Plant, make_controller
+
+SYNTH_TIMEOUT = 30.0   # seconds per synthesis (slycot can loop forever
+                       # on plants with imaginary-axis poles)
+
+
+def design_controller(plant: Plant, name: str, params: Dict,
+                      timeout: float = SYNTH_TIMEOUT):
+    """make_controller(name, **params).design(plant) in a killable subprocess.
+
+    Parameter validation (make_controller/__init__) runs in-process so bad
+    params raise ValueError immediately; only .design() — which may call into
+    Fortran code that cannot be interrupted — runs in the child.
+    """
+    design = make_controller(name, **params)   # ValueError for bad params
+
+    ctx = multiprocessing.get_context('fork')
+    queue = ctx.Queue()
+
+    def worker():
+        try:
+            queue.put(('ok', design.design(plant)))
+        except Exception as exc:
+            queue.put(('err', type(exc).__name__, str(exc)))
+
+    proc = ctx.Process(target=worker, daemon=True)
+    proc.start()
+    try:
+        status, *rest = queue.get(timeout=timeout)
+    except Exception:
+        proc.terminate()
+        proc.join()
+        raise RuntimeError(
+            f'{name} synthesis did not finish within {timeout:.0f}s and was '
+            'aborted (H-infinity gamma iteration can fail to converge on '
+            'plants with undamped/imaginary-axis poles)')
+    proc.join()
+    if status == 'ok':
+        return rest[0]
+    exc_type, msg = rest
+    if exc_type == 'ValueError':
+        raise ValueError(msg)
+    raise RuntimeError(msg)
 
 
 def _control_output_matrix(result) -> np.ndarray:
@@ -157,8 +200,8 @@ def robustness_metrics(result) -> Dict:
     return out
 
 
-def run_benchmark(plant: Plant, entries: List[Dict],
-                  n_points: int = 600) -> Dict:
+def run_benchmark(plant: Plant, entries: List[Dict], n_points: int = 600,
+                  timeout: float = SYNTH_TIMEOUT) -> Dict:
     """Design + evaluate each entry {controller, params} on a shared grid.
 
     Failed syntheses become rows with an 'error' field, never exceptions.
@@ -171,7 +214,7 @@ def run_benchmark(plant: Plant, entries: List[Dict],
         name = entry['controller']
         params = entry.get('params') or {}
         try:
-            result = make_controller(name, **params).design(plant)
+            result = design_controller(plant, name, params, timeout=timeout)
             designed.append((name, params, result))
         except Exception as exc:
             rows.append({'controller': name, 'params': params,

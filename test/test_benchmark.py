@@ -71,6 +71,28 @@ def test_failed_synthesis_is_error_row_not_exception(plant):
     assert len(out['table']) == 2
 
 
+def test_design_controller_timeout_aborts(plant):
+    """A synthesis that never returns (slycot gamma iteration on
+    imaginary-axis poles) must be killed, not hang the server."""
+    import time
+    from state_space_control.base import ControllerDesign, register
+    from state_space_setup_assistant.benchmark import design_controller
+
+    @register('_sleepy_test')
+    class Sleepy(ControllerDesign):
+        def design(self, p):
+            time.sleep(30)
+
+    with pytest.raises(RuntimeError, match='did not finish'):
+        design_controller(plant, '_sleepy_test', {}, timeout=0.5)
+
+
+def test_design_controller_propagates_value_error(plant):
+    from state_space_setup_assistant.benchmark import design_controller
+    with pytest.raises(ValueError, match='Q'):
+        design_controller(plant, 'lqr', {'Q': [1, 2, 3], 'R': 0.1})
+
+
 def test_margins_present_for_siso(plant):
     from state_space_control.base import make_controller
     result = make_controller('lqr', Q=10.0, R=0.1).design(plant)

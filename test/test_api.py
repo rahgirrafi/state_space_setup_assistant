@@ -129,6 +129,20 @@ def test_design_bad_dimension_400(client, pendulum_file):
     assert 'Q' in r.get_json()['error']
 
 
+def test_design_synthesis_failure_is_400_not_500(client, pendulum_file):
+    """hinf_mixsyn on an undamped plant (poles on the imaginary axis) must
+    come back as a JSON 400 the UI can display — never a bare 500, never a
+    hung request."""
+    pytest.importorskip('slycot')
+    client.application.config['SYNTH_TIMEOUT'] = 3.0
+    load(client, pendulum_file)
+    linearize(client, {'joints': {'hinge': {'actuated': True}}})
+    r = client.post('/api/controller/design', json={
+        'controller': 'hinf_mixsyn', 'params': {'W1': 2.0, 'W2': 0.1}})
+    assert r.status_code == 400
+    assert 'synthesis' in r.get_json()['error']
+
+
 def test_benchmark_endpoint(client, pendulum_file):
     load(client, pendulum_file)
     linearize(client, {'joints': {'hinge': {'actuated': True}}})
