@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>State-Space Setup Assistant</title>
+  <link rel="stylesheet" href="/static/css/wizard.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/static/js/vendor/three.module.js",
+      "three/examples/jsm/loaders/STLLoader.js": "/static/js/vendor/STLLoader.js",
+      "three/examples/jsm/loaders/ColladaLoader.js": "/static/js/vendor/ColladaLoader.js",
+      "three/examples/jsm/controls/OrbitControls.js": "/static/js/vendor/OrbitControls.js",
+      "urdf-loader": "/static/js/vendor/URDFLoader.js"
+    }
+  }
+  </script>
+</head>
+<body>
+<div id="app">
+  <nav id="sidebar">
+    <h1>State-Space Setup Assistant</h1>
+    <div class="step active" data-step="robot"><span class="num">1</span> Robot &amp; validation</div>
+    <div class="step disabled" data-step="joints"><span class="num">2</span> Joints &amp; operating point</div>
+    <div class="step disabled" data-step="outputs"><span class="num">3</span> Outputs</div>
+    <div class="step disabled" data-step="linearize"><span class="num">4</span> Linearize</div>
+    <div class="step disabled" data-step="controller"><span class="num">5</span> Controller</div>
+    <div class="step disabled" data-step="benchmark"><span class="num">6</span> Benchmark</div>
+    <div class="step disabled" data-step="export"><span class="num">7</span> Export</div>
+    <div class="foot">urdf_state_space ·<br>state_space_control</div>
+  </nav>
+
+  <div id="main">
+    <div id="panel">
+
+      <section class="step-panel active" data-step="robot">
+        <h2>1 · Robot &amp; validation</h2>
+        <p class="lead">Load a URDF (or xacro without args) by path or <code>package://</code> URI. It is validated for control use immediately.</p>
+        <div class="card">
+          <div class="row">
+            <input type="text" id="urdf-source" class="grow" placeholder="package://rws_description/urdf/rws.urdf">
+            <button id="btn-load">Load</button>
+          </div>
+          <div id="load-error"></div>
+        </div>
+        <div class="card" id="robot-summary" hidden>
+          <h3 id="robot-title"></h3>
+          <div id="validation-list"></div>
+        </div>
+        <div class="controls-nav">
+          <button id="next-robot" disabled>Next: joints &amp; operating point →</button>
+        </div>
+      </section>
+
+      <section class="step-panel" data-step="joints">
+        <h2>2 · Joints &amp; operating point</h2>
+        <p class="lead">Choose actuated joints, damping and the equilibrium pose q<sub>eq</sub>. Sliders drive the 3D view live.</p>
+        <div class="card">
+          <table class="joints" id="joint-table">
+            <thead><tr><th>Joint</th><th>Actuated</th><th>Damping [N·m·s/rad]</th><th>q_eq</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="card">
+          <h3>Operating point</h3>
+          <div class="row">
+            <button class="secondary" id="btn-zero-pose">Zero/home pose</button>
+            <button id="btn-auto-eq">Auto-compute equilibrium</button>
+            <span class="hint">Auto-compute solves for the unactuated joints so they need no holding torque (actuated joints stay where you put them).</span>
+          </div>
+          <div id="eq-result"></div>
+        </div>
+        <div class="controls-nav">
+          <button class="secondary" data-goto="robot">← Back</button>
+          <button data-goto="outputs">Next: outputs →</button>
+        </div>
+      </section>
+
+      <section class="step-panel" data-step="outputs">
+        <h2>3 · Outputs</h2>
+        <p class="lead">Which joint positions (and velocities) appear in the measurement vector y.</p>
+        <div class="card">
+          <div class="row"><label><input type="checkbox" id="out-velocities"> include joint velocities in y</label></div>
+          <h3>Output joints (default: the actuated ones)</h3>
+          <div id="output-joints"></div>
+        </div>
+        <div class="controls-nav">
+          <button class="secondary" data-goto="joints">← Back</button>
+          <button data-goto="linearize">Next: linearize →</button>
+        </div>
+      </section>
+
+      <section class="step-panel" data-step="linearize">
+        <h2>4 · Linearize</h2>
+        <p class="lead">Writes <code>model.yaml</code> and runs it through <code>build_from_yaml</code> — exactly what the exported file will do.</p>
+        <div class="card">
+          <div class="row">
+            <label>discretization dt [s] (optional) <input type="number" id="lin-dt" step="0.001" min="0" placeholder="—"></label>
+            <button id="btn-linearize">Linearize</button>
+          </div>
+          <div id="lin-error"></div>
+        </div>
+        <div id="lin-results" hidden>
+          <div class="card">
+            <div id="lin-badges"></div>
+            <div id="lin-warnings"></div>
+            <div class="plots">
+              <div><h3>Pole map</h3><div id="pole-map"></div></div>
+              <div class="grow"><h3>Summary</h3><pre class="mono" id="lin-summary"></pre></div>
+            </div>
+          </div>
+          <div class="card"><h3>Matrices</h3><div id="lin-matrices"></div></div>
+        </div>
+        <div class="controls-nav">
+          <button class="secondary" data-goto="outputs">← Back</button>
+          <button id="next-linearize" data-goto="controller" disabled>Next: controller →</button>
+        </div>
+      </section>
+
+      <section class="step-panel" data-step="controller">
+        <h2>5 · Controller</h2>
+        <p class="lead">Designs via the plugin registry; the design spec is written to <code>design.yaml</code> and read back, mirroring <code>ss_design</code>.</p>
+        <div class="card">
+          <div class="row">
+            <select id="ctrl-select"></select>
+            <button id="btn-design">Design</button>
+          </div>
+          <p class="hint" id="ctrl-desc"></p>
+          <div id="ctrl-params"></div>
+          <div id="design-error"></div>
+        </div>
+        <div id="design-results" hidden>
+          <div class="card">
+            <div id="design-badges"></div>
+            <div class="plots">
+              <div><h3>Poles (open ○ / closed ●)</h3><div id="design-pole-map"></div></div>
+              <div class="grow"><h3>Summary</h3><pre class="mono" id="design-summary"></pre></div>
+            </div>
+          </div>
+          <div class="card"><h3>Step response (disturbance at plant input)</h3>
+            <div class="plots"><div id="design-step-y"></div><div id="design-step-u"></div></div>
+          </div>
+          <div class="card"><h3>Gain / controller</h3><div id="design-gain"></div>
+            <h3>Closed-loop damping</h3><pre class="mono" id="design-damping"></pre></div>
+        </div>
+        <div class="controls-nav">
+          <button class="secondary" data-goto="linearize">← Back</button>
+          <button data-goto="benchmark">Next: benchmark →</button>
+          <button data-goto="export">Skip to export →</button>
+        </div>
+      </section>
+
+      <section class="step-panel" data-step="benchmark">
+        <h2>6 · Benchmark</h2>
+        <p class="lead">Synthesize several controllers and compare them on one shared simulation grid: settling, overshoot, control effort ∫u²dt, robustness.</p>
+        <div class="card" id="bench-controllers"></div>
+        <div class="row"><button id="btn-benchmark">Run benchmark</button></div>
+        <div id="bench-error"></div>
+        <div id="bench-results" hidden>
+          <div class="card"><h3>Comparison</h3><div id="bench-table"></div></div>
+          <div class="card"><h3>Step responses (y₀)</h3><div id="bench-plot-y"></div>
+            <h3>Control effort traces (‖u‖²)</h3><div id="bench-plot-u"></div></div>
+        </div>
+        <div class="controls-nav">
+          <button class="secondary" data-goto="controller">← Back</button>
+          <button data-goto="export">Next: export →</button>
+        </div>
+      </section>
+
+      <section class="step-panel" data-step="export">
+        <h2>7 · Export</h2>
+        <p class="lead">Writes model.yaml, design.yaml, plant.npz, controller.npz, validation.md, benchmark.md and summary.txt — reproducible with the existing CLIs.</p>
+        <div class="card">
+          <div class="row">
+            <input type="text" id="export-dir" class="grow" placeholder="/path/to/output_dir">
+            <label><input type="checkbox" id="export-mat"> also .mat</label>
+            <button id="btn-export">Export</button>
+          </div>
+          <div id="export-error"></div>
+        </div>
+        <div class="card" id="export-results" hidden>
+          <h3>Written files</h3>
+          <ul id="export-files"></ul>
+          <h3>Reproduce</h3>
+          <pre class="mono" id="export-commands"></pre>
+        </div>
+        <div class="controls-nav">
+          <button class="secondary" data-goto="benchmark">← Back</button>
+        </div>
+      </section>
+
+    </div>
+
+    <div id="viewport-wrap">
+      <div id="viewport"></div>
+      <div id="viewport-status">no robot loaded</div>
+    </div>
+  </div>
+</div>
+<script type="module" src="/static/js/app.js"></script>
+</body>
+</html>
