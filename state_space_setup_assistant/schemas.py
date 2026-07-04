@@ -4,7 +4,8 @@ Hand-written schemas for the known designs; unknown (future plugin)
 controllers fall back to an inspect.signature-derived schema so they still
 get a usable form.
 
-Param kinds understood by the frontend:
+Param kinds understood by the frontend::
+
   square_weight -- scalar / per-diagonal list / full matrix; ``dim`` names
                    which plant dimension sizes it, ``labels`` which name list
                    labels the diagonal entries.

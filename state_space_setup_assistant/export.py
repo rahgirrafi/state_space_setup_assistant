@@ -15,6 +15,7 @@ import numpy as np
 from state_space_control.analysis import damping_report
 from state_space_control.base import Plant
 
+from .ros2_control_export import ros2_control_yaml_dict
 from .yamlgen import dump_yaml
 
 REPRO_COMMANDS = [
@@ -95,6 +96,8 @@ def write_bundle(session, output_dir: str, include_mat: bool = False,
         dump_yaml(session.design_cfg, emit('design.yaml'))
         session.result.save_npz(os.path.join(output_dir, 'controller.npz'))
         files.append('controller.npz')
+        dump_yaml(ros2_control_yaml_dict(session.model, session.result),
+                  emit(f'{session.result.name}_ros2_control.yaml'))
         summary_parts += ['', '# controller', session.result.summary(),
                           '', '# closed-loop damping',
                           damping_report(session.result.closed_loop())]

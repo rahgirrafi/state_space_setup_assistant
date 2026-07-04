@@ -23,7 +23,7 @@ SYNTH_TIMEOUT = 30.0   # seconds per synthesis (slycot can loop forever
 
 def design_controller(plant: Plant, name: str, params: Dict,
                       timeout: float = SYNTH_TIMEOUT):
-    """make_controller(name, **params).design(plant) in a killable subprocess.
+    """Run ``make_controller(name, **params).design(plant)`` in a killable subprocess.
 
     Parameter validation (make_controller/__init__) runs in-process so bad
     params raise ValueError immediately; only .design() — which may call into
